@@ -4,6 +4,7 @@ import sqlite3
 import time
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 # ==============================================================================
 # 1. CONFIGURACIÓN GENERAL Y CLAVE DE ACCESO
@@ -12,7 +13,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = BASE_DIR / "BBDD.db"
 LOGO_PATH = BASE_DIR / "assets" / "logo_JN2026.png"
 
-CLAVE_ADMIN = st.secrets.get("CLAVE_ADMIN", "JN2026")
+CLAVE_ADMIN = "JN2026"
 
 ESTADOS_PARTIDO = ["Programado", "En Curso", "Entre Tiempo", "Finalizado"]
 
@@ -46,7 +47,7 @@ st.set_page_config(
     layout="wide",
 )
 
-# Etiqueta únicamente en el extremo superior derecho con logo de Instagram
+# Etiqueta superior derecha y ocultamiento de íconos externos en la barra superior
 st.markdown(
     """
     <style>
@@ -94,7 +95,7 @@ st.markdown(
             <svg class="ig-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
                 <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
-                <line x1="17.5" y1="6.5" x2="17.51" x2="6.5"></line>
+                <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
             </svg>
             <span>@WJCM_04</span>
         </a>
@@ -146,6 +147,10 @@ def execute_query(query: str, params: tuple = ()) -> None:
         conn.execute(query, params)
     finally:
         conn.close()
+
+
+def _es_forfait(texto: object) -> bool:
+    return "FORFAIT" in str(texto or "").strip().upper()
 
 
 def get_standings_por_grupo(grupo: str) -> pd.DataFrame:
@@ -959,11 +964,20 @@ def obtener_anotadores_partido(id_partido: int) -> pd.DataFrame:
         LEFT JOIN JUGADORES j ON e.ID_JUGADOR = j.ID_JUGADOR
         WHERE e.ID_PARTIDO = ?
           AND (COALESCE(e.TRYS, 0) > 0 OR COALESCE(e.CONVERSIONES, 0) > 0)
+          AND UPPER(TRIM(COALESCE(j.NOMBRE, e.NOMBRE, ''))) NOT LIKE '%FORFAIT%'
+          AND UPPER(TRIM(COALESCE(j.SIGLAS_EQUIPO, ''))) NOT LIKE '%FORFAIT%'
         ORDER BY Puntos DESC, Tries DESC, Jugador ASC;
         """,
         (int(id_partido),),
     )
-    return df_bd
+    if df_bd.empty:
+        return df_bd
+
+    mask = ~(
+        df_bd["Jugador"].apply(_es_forfait)
+        | df_bd["Equipo"].apply(_es_forfait)
+    )
+    return df_bd[mask].reset_index(drop=True)
 
 
 @st.fragment(run_every=1)
@@ -1021,7 +1035,7 @@ def render_marcador_y_reloj_vivo(
 
 
 # ==============================================================================
-# 4. ENCABEZADO Y 4 PESTAÑAS
+# 4. ENCABEZADO Y 4 PESTAÑAS (APERTURA DIRECTA EN PESTAÑA 2)
 # ==============================================================================
 if LOGO_PATH.exists():
     st.sidebar.image(str(LOGO_PATH), use_container_width=True)
@@ -1034,7 +1048,7 @@ with col_logo:
         st.markdown("### 🏉")
 
 with col_titulo:
-    st.title("Juegos Nacionales 2026 — Rugby Sevens")
+    st.title("Juegos Nacionales Juveniles 2026 — Rugby Sevens")
 
 tab1, tab2, tab3, tab4 = st.tabs(
     [
@@ -1044,6 +1058,29 @@ tab1, tab2, tab3, tab4 = st.tabs(
         "4. Estadísticas por Jugador",
     ]
 )
+
+if "pestana_inicial_aplicada" not in st.session_state:
+    st.session_state.pestana_inicial_aplicada = True
+    components.html(
+        """
+        <script>
+            const doc = window.parent.document;
+            const activarPestana2 = () => {
+                const tabs = doc.querySelectorAll('button[data-baseweb="tab"]');
+                if (tabs && tabs.length >= 2) {
+                    tabs[1].click();
+                    return true;
+                }
+                return false;
+            };
+            if (!activarPestana2()) {
+                setTimeout(activarPestana2, 150);
+                setTimeout(activarPestana2, 400);
+            }
+        </script>
+        """,
+        height=0,
+    )
 
 
 # ==============================================================================
@@ -1183,13 +1220,15 @@ with tab2:
 
     st.info("**28/11/2026 — 06:00 pm:** Premiación  |  **29/11/2026:** Salida de las Delegaciones - Todo el Día *(Sujeto a modificación)*.")
 
-    if st.button("Sincronizar Partidos 13 al 24 en FIXTURE", type="primary"):
-        insertados, actualizados = sincronizar_eliminatorias_en_fixture()
-        if insertados > 0 or actualizados > 0:
-            st.success(f"Sincronización completada: {insertados} partidos nuevos y {actualizados} actualizados.")
-            st.rerun()
-        else:
-            st.info("Los partidos eliminatorios ya están sincronizados con los resultados disponibles.")
+    st.markdown("---")
+    if render_bloqueo_admin("Sincronización de Cruces y FIXTURE"):
+        if st.button("Sincronizar Partidos 13 al 24 en FIXTURE", type="primary"):
+            insertados, actualizados = sincronizar_eliminatorias_en_fixture()
+            if insertados > 0 or actualizados > 0:
+                st.success(f"Sincronización completada: {insertados} partidos nuevos y {actualizados} actualizados.")
+                st.rerun()
+            else:
+                st.info("Los partidos eliminatorios ya están sincronizados con los resultados disponibles.")
 
 
 # ==============================================================================
@@ -1315,7 +1354,10 @@ with tab3:
         )
 
         st.markdown("### Quiénes Han Anotado en el Partido")
-        eventos_actuales = st.session_state.eventos_partido.get(int(id_partido), [])
+        eventos_actuales = [
+            ev for ev in st.session_state.eventos_partido.get(int(id_partido), [])
+            if not (_es_forfait(ev.get("Jugador")) or _es_forfait(ev.get("Equipo")) or _es_forfait(ev.get("Jugada")))
+        ]
         anotadores_bd = obtener_anotadores_partido(int(id_partido))
         if eventos_actuales:
             st.dataframe(pd.DataFrame(eventos_actuales), use_container_width=True, hide_index=True)
@@ -1617,4 +1659,4 @@ with tab4:
         """
     )
     if not detalle_df.empty:
-        st.dataframe(detalle_df, use_container_width=True, hide_index=True)       
+        st.dataframe(detalle_df, use_container_width=True, hide_index=True)
