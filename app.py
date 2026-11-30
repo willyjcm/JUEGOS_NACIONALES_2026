@@ -48,10 +48,19 @@ st.set_page_config(
 )
 
 # Etiqueta superior derecha y ocultamiento de íconos externos en la barra superior
+ocultar_barra_css = """
+        [data-testid="stToolbar"] a[href*="github.com"],
+        [data-testid="stActionButtonIcon"],
+        [data-testid="stStatusWidget"],
+        #MainMenu {
+            display: none !important;
+        }
+""" if not st.session_state.get("admin_autenticado", False) else ""
+
 st.markdown(
-    """
+    f"""
     <style>
-        .esquina-autor {
+        .esquina-autor {{
             position: fixed;
             top: 3.3rem;
             right: 1.2rem;
@@ -67,27 +76,24 @@ st.markdown(
             display: inline-flex;
             align-items: center;
             gap: 0.4rem;
-        }
-        .esquina-autor a {
+        }}
+        .esquina-autor a {{
             color: #f8fafc;
             text-decoration: none;
             display: inline-flex;
             align-items: center;
             gap: 0.3rem;
             font-weight: 600;
-        }
-        .esquina-autor a:hover {
+        }}
+        .esquina-autor a:hover {{
             text-decoration: underline;
-        }
-        .ig-icon {
+        }}
+        .ig-icon {{
             width: 14px;
             height: 14px;
             flex-shrink: 0;
-        }
-        [data-testid="stToolbar"] a[href*="github.com"],
-        [data-testid="stActionButtonIcon"] {
-            display: none !important;
-        }
+        }}
+        {ocultar_barra_css}
     </style>
     <div class="esquina-autor">
         <span>Creado por Willy Carrillo,</span>
@@ -1059,24 +1065,39 @@ tab1, tab2, tab3, tab4 = st.tabs(
     ]
 )
 
-if "pestana_inicial_aplicada" not in st.session_state:
-    st.session_state.pestana_inicial_aplicada = True
+if "forzar_tab2_en_carga" not in st.session_state:
+    st.session_state.forzar_tab2_en_carga = True
+
+if st.session_state.forzar_tab2_en_carga:
+    st.session_state.forzar_tab2_en_carga = False
     components.html(
         """
         <script>
-            const doc = window.parent.document;
-            const activarPestana2 = () => {
-                const tabs = doc.querySelectorAll('button[data-baseweb="tab"]');
-                if (tabs && tabs.length >= 2) {
-                    tabs[1].click();
-                    return true;
-                }
-                return false;
-            };
-            if (!activarPestana2()) {
-                setTimeout(activarPestana2, 150);
-                setTimeout(activarPestana2, 400);
-            }
+            (function () {
+                const targets = [window.parent.document, document];
+                let intentos = 0;
+
+                const activarPestana2 = () => {
+                    intentos += 1;
+                    for (const doc of targets) {
+                        try {
+                            const tabs = doc.querySelectorAll('button[data-baseweb="tab"], [role="tab"]');
+                            if (tabs && tabs.length >= 2) {
+                                const tab2 = tabs[1];
+                                if (tab2.getAttribute("aria-selected") !== "true") {
+                                    tab2.click();
+                                }
+                                return;
+                            }
+                        } catch (e) {}
+                    }
+                    if (intentos < 15) {
+                        setTimeout(activarPestana2, 150);
+                    }
+                };
+
+                setTimeout(activarPestana2, 100);
+            })();
         </script>
         """,
         height=0,
