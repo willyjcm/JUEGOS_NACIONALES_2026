@@ -12,7 +12,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = BASE_DIR / "BBDD.db"
 LOGO_PATH = BASE_DIR / "assets" / "logo_JN2026.png"
 
-CLAVE_ADMIN = "JN2026"
+CLAVE_ADMIN = st.secrets.get("CLAVE_ADMIN", "JN2026")
 
 ESTADOS_PARTIDO = ["Programado", "En Curso", "Entre Tiempo", "Finalizado"]
 
