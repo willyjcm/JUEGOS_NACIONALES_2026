@@ -41,7 +41,7 @@ EXTRA_STAT_COLS = {
 }
 
 st.set_page_config(
-    page_title="JUEGOS NACIONALES 2026 — RUGBY SEVENS",
+    page_title="JUEGOS NACIONALES JUVENILES 2026 — RUGBY SEVENS",
     page_icon=str(LOGO_PATH) if LOGO_PATH.exists() else "🏉",
     layout="wide",
 )
